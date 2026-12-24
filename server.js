@@ -1,12 +1,21 @@
 const express = require("express");
 const bodyParser = require("body-parser");
 const cors = require("cors");
-const app = express();
-const admin = require("firebase-admin"); // Import firebase-admin
+const crypto = require("crypto");
+const admin = require("firebase-admin");
 
-const port = 3000; // Or any port you prefer
-// Initialize Firebase Admin SDK using the existing Firebase project
-const serviceAccount = require("./qrnotifyAccount.json"); // Replace with your actual path
+const app = express();
+const port = process.env.PORT || 3000;
+
+// Secret shared between this server and the app. Never hardcode it or commit it.
+const API_KEY = process.env.API_KEY;
+if (!API_KEY) {
+  console.error("Missing API_KEY environment variable. See README.md.");
+  process.exit(1);
+}
+
+// Firebase service account key (kept out of git, see .gitignore)
+const serviceAccount = require("./qrnotifyAccount.json");
 admin.initializeApp({
   credential: admin.credential.cert(serviceAccount),
 });
@@ -14,33 +23,45 @@ admin.initializeApp({
 app.use(cors());
 app.use(bodyParser.json());
 
-app.post("/send-notification", (req, res) => {
+// Rejects any request that does not carry the right x-api-key header
+function requireApiKey(req, res, next) {
+  const provided = Buffer.from(req.get("x-api-key") || "");
+  const expected = Buffer.from(API_KEY);
+  const valid =
+    provided.length === expected.length &&
+    crypto.timingSafeEqual(provided, expected);
+
+  if (!valid) {
+    return res
+      .status(401)
+      .send({ status: "error", message: "Unauthorized" });
+  }
+  next();
+}
+
+app.post("/send-notification", requireApiKey, (req, res) => {
   const { message, data } = req.body;
 
   if (message) {
     console.log("Notification message:", message);
 
-    // Construct the notification payload using the new `send()` method
     const notificationMessage = {
       notification: {
         title: "QR Code Scanned",
         body: `QR code data: ${data}`,
       },
-      topic: "door_notification", // Topic for sending notifications to all users
+      topic: "door_notification", // Sends to every device subscribed to this topic
     };
 
-    // Use the `send` method to send the notification
     admin
       .messaging()
       .send(notificationMessage)
       .then((response) => {
         console.log("Notification sent successfully:", response);
-        res
-          .status(200)
-          .send({
-            status: "success",
-            message: "Notification sent successfully",
-          });
+        res.status(200).send({
+          status: "success",
+          message: "Notification sent successfully",
+        });
       })
       .catch((error) => {
         console.log("Error sending notification:", error);
