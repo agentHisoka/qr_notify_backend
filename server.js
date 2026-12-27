@@ -2,7 +2,8 @@ const express = require("express");
 const bodyParser = require("body-parser");
 const cors = require("cors");
 const crypto = require("crypto");
-const admin = require("firebase-admin");
+const { initializeApp, cert } = require("firebase-admin/app");
+const { getMessaging } = require("firebase-admin/messaging");
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -16,8 +17,8 @@ if (!API_KEY) {
 
 // Firebase service account key (kept out of git, see .gitignore)
 const serviceAccount = require("./qrnotifyAccount.json");
-admin.initializeApp({
-  credential: admin.credential.cert(serviceAccount),
+initializeApp({
+  credential: cert(serviceAccount),
 });
 
 app.use(cors());
@@ -53,8 +54,7 @@ app.post("/send-notification", requireApiKey, (req, res) => {
       topic: "door_notification", // Sends to every device subscribed to this topic
     };
 
-    admin
-      .messaging()
+    getMessaging()
       .send(notificationMessage)
       .then((response) => {
         console.log("Notification sent successfully:", response);
